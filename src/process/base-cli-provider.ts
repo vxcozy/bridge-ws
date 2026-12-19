@@ -103,9 +103,15 @@ export abstract class BaseCliProvider implements Runner {
       });
     }
 
+    // If startup fails, leave the request for the error handler even if close arrives first.
+    let spawned = false;
+    proc.once("spawn", () => {
+      spawned = true;
+    });
+
     // stdout can still deliver buffered lines after exit. Keep this child active until close.
     proc.on("close", (exitCode, signal) => {
-      if (!finish()) return;
+      if (!spawned || !finish()) return;
 
       if (exitCode === 0) {
         this.log.info({ requestId }, "Process completed successfully");

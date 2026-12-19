@@ -23,6 +23,7 @@ function spawnRequest(runner: Runner, options: Partial<RunOptions> = {}, threadI
   const onError = vi.fn();
   vi.mocked(spawn).mockReturnValueOnce(child as unknown as ChildProcess);
   runner.run({ requestId: "r1", prompt: "hello", ...options }, { onChunk: vi.fn(), onComplete: vi.fn(), onError });
+  child.emit("spawn");
   child.emit("exit", 0, null);
   if (threadId) stdout.write(JSON.stringify({ type: "thread.started", thread_id: threadId }) + "\n");
   child.emit("close", 0, null);

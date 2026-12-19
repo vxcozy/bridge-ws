@@ -76,11 +76,26 @@ describe("BaseCliProvider", () => {
     expect(onComplete).not.toHaveBeenCalled();
   });
 
+  it.each(["close", "error"])("reports the missing CLI when %s arrives first", (first) => {
+    provider.run({ prompt: "hi", requestId: "r1" }, handlers);
+    const proc = provider.getProcess()!;
+    const error = new Error("spawn missing-cli ENOENT");
+
+    if (first === "close") proc.emit("close", -2, null);
+    proc.emit("error", error);
+    if (first === "error") proc.emit("close", -2, null);
+
+    expect(onError).toHaveBeenCalledExactlyOnceWith(error.message, "r1");
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(provider.isRunning).toBe(false);
+  });
+
   it("logs stderr lines when no MCP servers are supplied", async () => {
     const warn = vi.spyOn(log, "warn");
     try {
       provider.run({ prompt: "hi", requestId: "r1" }, handlers);
       const proc = provider.getProcess()!;
+      proc.emit("spawn");
       await emitStderrLine(proc, "diagnostic line");
       proc.emit("close", 0, null);
       expect(warn).toHaveBeenCalledWith({ requestId: "r1", stderr: "diagnostic line" }, "stderr");
@@ -118,6 +133,7 @@ describe("BaseCliProvider", () => {
   it("calls onComplete on exit code 0", () => {
     provider.run({ prompt: "hi", requestId: "r1" }, handlers);
     const proc = provider.getProcess()!;
+    proc.emit("spawn");
     proc.emit("close", 0, null);
     expect(onComplete).toHaveBeenCalledWith("r1");
     expect(onError).not.toHaveBeenCalled();
@@ -126,6 +142,7 @@ describe("BaseCliProvider", () => {
   it("delivers a final unterminated line before completion when stdout drains after exit", async () => {
     provider.run({ prompt: "hi", requestId: "r1" }, handlers);
     const proc = provider.getProcess()!;
+    proc.emit("spawn");
     const stdout = proc.stdout!;
     const drained = once(stdout, "end");
     stdout.push("CHUNK:hello");
@@ -143,6 +160,7 @@ describe("BaseCliProvider", () => {
   it("calls onError on non-zero exit code", () => {
     provider.run({ prompt: "hi", requestId: "r1" }, handlers);
     const proc = provider.getProcess()!;
+    proc.emit("spawn");
     proc.emit("close", 1, null);
     expect(onError).toHaveBeenCalledWith(expect.stringContaining("code 1"), "r1");
     expect(onComplete).not.toHaveBeenCalled();
@@ -150,13 +168,16 @@ describe("BaseCliProvider", () => {
 
   it("reports only the exit code when MCP is configured", () => {
     provider.run({ prompt: "hi", requestId: "r1", mcpServers: {} }, handlers);
-    provider.getProcess()!.emit("close", 2, null);
+    const proc = provider.getProcess()!;
+    proc.emit("spawn");
+    proc.emit("close", 2, null);
     expect(onError).toHaveBeenCalledWith("CLI exited with code 2", "r1");
   });
 
   it("does not double-fire handlers (error + close both fire)", () => {
     provider.run({ prompt: "hi", requestId: "r1" }, handlers);
     const proc = provider.getProcess()!;
+    proc.emit("spawn");
     proc.emit("error", new Error("boom"));
     proc.emit("close", 1, null);
     expect(onError).toHaveBeenCalledTimes(1);
@@ -168,6 +189,7 @@ describe("BaseCliProvider", () => {
       provider = new TestProvider(log, 0);
       provider.run({ prompt: "hi", requestId: "r1" }, handlers);
       const proc = provider.getProcess()!;
+      proc.emit("spawn");
       vi.advanceTimersByTime(86_400_000);
       expect(proc.kill).not.toHaveBeenCalled();
       proc.emit("close", 0, null);
@@ -184,9 +206,11 @@ describe("BaseCliProvider", () => {
       provider = new TestProvider(log);
       provider.run({ prompt: "first", requestId: "r1" }, handlers);
       const first = provider.getProcess()!;
+      first.emit("spawn");
       provider.kill();
       provider.run({ prompt: "second", requestId: "r2" }, handlers);
       const second = provider.getProcess()!;
+      second.emit("spawn");
       first.emit("exit", null, "SIGTERM");
       first.emit("close", null, "SIGTERM");
       vi.advanceTimersByTime(299_999);
@@ -212,9 +236,11 @@ describe("BaseCliProvider", () => {
   it.each(["exit", "error"])("can cancel the next prompt after a late %s from the first", async (event) => {
     provider.run({ prompt: "first", requestId: "r1" }, handlers);
     const first = provider.getProcess()!;
+    first.emit("spawn");
     provider.kill();
     provider.run({ prompt: "second", requestId: "r2" }, handlers);
     const second = provider.getProcess()!;
+    second.emit("spawn");
 
     if (event === "error") first.emit("error", new Error("late error"));
     first.emit("exit", null, "SIGTERM");
@@ -236,6 +262,7 @@ describe("BaseCliProvider", () => {
   it("killed process exit does not call onComplete or onError", () => {
     provider.run({ prompt: "hi", requestId: "r1" }, handlers);
     const proc = provider.getProcess()!;
+    proc.emit("spawn");
     provider.kill();
     proc.emit("close", 0, null);
     expect(onComplete).not.toHaveBeenCalled();
