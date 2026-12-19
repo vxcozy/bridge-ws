@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import WebSocket from "ws";
 import { AgentWebSocketServer } from "../src/server/websocket.js";
@@ -24,6 +27,35 @@ function waitForMessages(ws: WebSocket, count: number, timeoutMs = 5000): Promis
     });
   });
 }
+
+it("accepts --timeout 0 and lets the child finish a prompt", async () => {
+  const bridge = spawn(process.execPath, [
+    "--import", "tsx", "src/cli.ts", "--timeout", "0",
+    "--host", "127.0.0.1", "--port", String(PORT),
+    "--claude-path", MOCK_CLAUDE, "--codex-path", MOCK_CLAUDE,
+  ], { env: { PATH: process.env.PATH }, stdio: ["ignore", "pipe", "inherit"], timeout: 10_000 });
+  const closed = once(bridge, "close");
+  let ws: WebSocket | undefined;
+  try {
+    for await (const line of createInterface({ input: bridge.stdout })) {
+      if (!line.startsWith("bridge-ws running on ")) continue;
+      ws = new WebSocket(`ws://127.0.0.1:${PORT}`);
+      await once(ws, "message");
+      const reply = waitForMessages(ws, 2);
+      ws.send(JSON.stringify({ type: "prompt", requestId: "no-limit", prompt: "hello" }));
+      expect(await reply).toMatchObject([
+        { type: "chunk", content: "echo: hello" },
+        { type: "complete", requestId: "no-limit" },
+      ]);
+      return;
+    }
+    throw new Error("Bridge exited before accepting connections with --timeout 0");
+  } finally {
+    ws?.terminate();
+    bridge.kill();
+    await closed;
+  }
+}, 15_000);
 
 describe("E2E with mock Claude CLI", () => {
   let server: AgentWebSocketServer;

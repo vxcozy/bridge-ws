@@ -243,6 +243,24 @@ describe("OllamaProvider", () => {
 
   // --- Cancellation ---
 
+  it("allows a delayed response when the timeout is zero", async () => {
+    vi.useFakeTimers();
+    try {
+      global.fetch = vi.fn().mockImplementation(async () => {
+        await new Promise(resolve => setTimeout(resolve, 301_000));
+        return mockOllamaResponse(['{"done":true}']);
+      });
+      const provider = new OllamaProvider({ logger: makeLogger() as never, timeoutMs: 0 });
+      const handlers = makeHandlers();
+      provider.run({ prompt: "hi", requestId: "r1" }, handlers);
+      await vi.advanceTimersByTimeAsync(301_000);
+      expect(handlers.onError).not.toHaveBeenCalled();
+      expect(handlers.onComplete).toHaveBeenCalledWith("r1");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("kill() aborts an in-flight request and suppresses errors", async () => {
     // A stream that never finishes (so we can cancel it mid-flight)
     let streamController!: ReadableStreamDefaultController<Uint8Array>;

@@ -84,7 +84,7 @@ ws.on("message", (data) => {
 | `-c, --claude-path <path>` | `claude` | Path to Claude CLI |
 | `--codex-path <path>` | `codex` | Path to Codex CLI |
 | `--ollama-url <url>` | `http://localhost:11434` | Ollama base URL |
-| `-t, --timeout <seconds>` | `300` | Per-request CLI timeout |
+| `-t, --timeout <seconds>` | `300` | Per-request timeout in seconds. Use `--timeout 0` to disable it while waiting for approval. |
 | `--log-level <level>` | `info` | `debug`, `info`, `warn`, `error` |
 | `--origins <origins>` | _(any)_ | Comma-separated allowed origins |
 | `--max-turns <n>` | _(unlimited)_ | Max Claude agentic turns |

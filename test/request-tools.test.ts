@@ -17,7 +17,7 @@ const room = {
 } as const;
 const mcpServers = { "room_1-a": room, local: { type: "http", url: "http://localhost/mcp" } } as const;
 
-function run(runner: Runner, options: Partial<RunOptions> = {}, threadId?: string) {
+function spawnRequest(runner: Runner, options: Partial<RunOptions> = {}, threadId?: string) {
   const stdout = new PassThrough();
   const child = Object.assign(new EventEmitter(), { stdout, stderr: new PassThrough(), stdin: new PassThrough() });
   const onError = vi.fn();
@@ -27,13 +27,24 @@ function run(runner: Runner, options: Partial<RunOptions> = {}, threadId?: strin
   child.emit("exit", 0, null);
   expect(onError).not.toHaveBeenCalled();
   expect(spawn).toHaveBeenCalledTimes(1);
-  const args = vi.mocked(spawn).mock.calls[0]![1];
+  const [, args, settings] = vi.mocked(spawn).mock.calls[0]!;
   vi.mocked(spawn).mockClear();
-  return args;
+  return { args, toolTimeout: settings.env?.["MCP_TOOL_TIMEOUT"] };
+}
+
+function run(...params: Parameters<typeof spawnRequest>) {
+  return spawnRequest(...params).args;
 }
 
 describe("streaming print arguments", () => {
   const base = ["--print", "--verbose", "--output-format", "stream-json"];
+
+  it("sets the child tool timeout only for requests with an MCP configuration", () => {
+    const runner = new ClaudeProvider({ logger });
+    expect(spawnRequest(runner, { mcpServers }).toolTimeout).toBe("86400000");
+    expect(spawnRequest(runner, { mcpServers: {} }).toolTimeout).toBe("86400000");
+    expect(spawnRequest(runner, { tools: [] }).toolTimeout).toBeUndefined();
+  });
 
   it("keeps omitted options distinct from empty selections", () => {
     const runner = new ClaudeProvider({ logger });
@@ -86,9 +97,11 @@ describe("exec arguments", () => {
   const servers = [
     "-c", "mcp_servers={}",
     "-c", 'mcp_servers.room_1-a.url="https://example.test/mcp?room=1&other=2"',
+    "-c", "mcp_servers.room_1-a.tool_timeout_sec=86400",
     "-c", 'mcp_servers.room_1-a.default_tools_approval_mode="approve"',
     "-c", String.raw`mcp_servers.room_1-a.http_headers={"Authorization"="Bearer EXAMPLE","X.Test"="a\"b\\c, = {}"}`,
     "-c", 'mcp_servers.local.url="http://localhost/mcp"',
+    "-c", "mcp_servers.local.tool_timeout_sec=86400",
     "-c", 'mcp_servers.local.default_tools_approval_mode="approve"',
   ];
 

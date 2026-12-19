@@ -145,12 +145,68 @@ describe("BaseCliProvider", () => {
     expect(onError).toHaveBeenCalledTimes(1);
   });
 
-  it("kill() terminates process and sets killed flag", () => {
+  it("disables the process deadline at zero and still allows completion", () => {
+    vi.useFakeTimers();
+    try {
+      provider = new TestProvider(log, 0);
+      provider.run({ prompt: "hi", requestId: "r1" }, handlers);
+      const proc = provider.getProcess()!;
+      vi.advanceTimersByTime(86_400_000);
+      expect(proc.kill).not.toHaveBeenCalled();
+      proc.emit("exit", 0, null);
+      expect(onComplete).toHaveBeenCalledWith("r1");
+      expect(onError).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the default five-minute deadline after a cancelled process exits", () => {
+    vi.useFakeTimers();
+    try {
+      provider = new TestProvider(log);
+      provider.run({ prompt: "first", requestId: "r1" }, handlers);
+      const first = provider.getProcess()!;
+      provider.kill();
+      provider.run({ prompt: "second", requestId: "r2" }, handlers);
+      const second = provider.getProcess()!;
+      first.emit("exit", null, "SIGTERM");
+      vi.advanceTimersByTime(299_999);
+      expect(second.kill).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(second.kill).toHaveBeenCalledTimes(1);
+      second.emit("exit", null, "SIGTERM");
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(onError).toHaveBeenCalledWith(expect.stringContaining("timed out"), "r2");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("kill() terminates and releases the process", () => {
     provider.run({ prompt: "hi", requestId: "r1" }, handlers);
     const proc = provider.getProcess()!;
     provider.kill();
     expect((proc.kill as ReturnType<typeof vi.fn>)).toHaveBeenCalled();
     expect(provider.getProcess()).toBeNull();
+  });
+
+  it.each(["exit", "error"])("can cancel the next prompt after a late %s from the first", (event) => {
+    provider.run({ prompt: "first", requestId: "r1" }, handlers);
+    const first = provider.getProcess()!;
+    provider.kill();
+    provider.run({ prompt: "second", requestId: "r2" }, handlers);
+    const second = provider.getProcess()!;
+
+    if (event === "error") first.emit("error", new Error("late error"));
+    first.emit("exit", null, "SIGTERM");
+    provider.kill();
+    second.emit("exit", null, "SIGTERM");
+
+    expect(first.kill).toHaveBeenCalledTimes(1);
+    expect(second.kill).toHaveBeenCalledTimes(1);
+    expect(onError).not.toHaveBeenCalled();
+    expect(onComplete).not.toHaveBeenCalled();
   });
 
   it("killed process exit does not call onComplete or onError", () => {

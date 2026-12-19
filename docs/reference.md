@@ -21,7 +21,7 @@ bridge-ws [options]
 | `-c, --claude-path <path>` | `claude` | Path to the Claude CLI binary |
 | `--codex-path <path>` | `codex` | Path to the Codex CLI binary |
 | `--ollama-url <url>` | `http://localhost:11434` | Base URL of the Ollama HTTP API |
-| `-t, --timeout <seconds>` | `300` | Per-request CLI process timeout (1–3600) |
+| `-t, --timeout <seconds>` | `300` | Limit each request to 1–3600 whole seconds. Use `--timeout 0` to disable the bridge timeout. You can still cancel a request. |
 | `--log-level <level>` | `info` | Log verbosity: `debug`, `info`, `warn`, `error`, `silent` |
 | `--origins <origins>` | _(any)_ | Comma-separated allowlist of permitted origins |
 | `--max-turns <n>` | _(unlimited)_ | Max agentic turns per Claude request |
@@ -99,6 +99,8 @@ Send a prompt to the AI agent.
 Each `mcpServers` key must match `[A-Za-z0-9_-]{1,64}`. Each value requires `type: "http"` and an absolute `http://` or `https://` string in `url`. Optional `headers` maps HTTP header names to printable ASCII strings (space through `~`). Header names must be ASCII HTTP tokens. The bridge rejects unknown fields in each server entry and ignores extra fields on prompts, images and cancellations. Built-in names must match `[A-Za-z0-9_][A-Za-z0-9_-]*`.
 
 Send both fields again on each turn that needs them, including continuations. The bridge authorizes tools on the supplied servers to run without an interactive prompt. Only accept trusted clients and endpoints.
+
+Each supplied MCP tool call can wait up to 24 hours for approval and execution. The bridge's 300-second default still limits the whole turn. Start the bridge with `--timeout 0` for longer waits.
 
 For Claude, the bridge uses only names present in both the operator's `--tools` allowlist and the request's `tools` list. If only one list is supplied, the bridge uses it unchanged. If neither is supplied, the CLI uses its defaults.
 
@@ -289,7 +291,7 @@ import { AgentWebSocketServer } from "bridge-ws";
 | `claudePath` | string | `"claude"` | Path to the Claude CLI binary. |
 | `codexPath` | string | `"codex"` | Path to the Codex CLI binary. |
 | `ollamaUrl` | string | `"http://localhost:11434"` | Base URL of the Ollama HTTP API. |
-| `timeoutMs` | number | `300000` | Per-request process timeout in milliseconds. |
+| `timeoutMs` | number | `300000` | Per-request timeout in milliseconds. Set to `0` to disable it. |
 | `allowedOrigins` | string[] | _(any)_ | Origin allowlist. |
 | `maxPayload` | number | `52428800` | Maximum incoming WebSocket message size in bytes (50 MB). |
 | `apiKey` | string | _(none)_ | Required Bearer token for connecting clients. |

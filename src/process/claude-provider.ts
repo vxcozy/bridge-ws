@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { tmpdir } from "node:os";
 import type { Logger } from "../utils/logger.js";
-import { BaseCliProvider, type RunOptions, type RunHandlers } from "./base-cli-provider.js";
+import { BaseCliProvider, MCP_TOOL_TIMEOUT_SECONDS, type RunOptions, type RunHandlers } from "./base-cli-provider.js";
 
 export interface ClaudeProviderOptions {
   claudePath?: string;
@@ -93,6 +93,9 @@ export class ClaudeProvider extends BaseCliProvider {
     }
 
     const env: Record<string, string> = {};
+    if (options.mcpServers !== undefined) {
+      env["MCP_TOOL_TIMEOUT"] = String(MCP_TOOL_TIMEOUT_SECONDS * 1000);
+    }
     if (thinkingTokens !== undefined) {
       env["MAX_THINKING_TOKENS"] = String(thinkingTokens);
     }

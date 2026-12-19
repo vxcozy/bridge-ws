@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync, unlinkSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { tmpdir } from "node:os";
 import type { Logger } from "../utils/logger.js";
-import { BaseCliProvider, type RunOptions, type RunHandlers } from "./base-cli-provider.js";
+import { BaseCliProvider, MCP_TOOL_TIMEOUT_SECONDS, type RunOptions, type RunHandlers } from "./base-cli-provider.js";
 
 export interface CodexProviderOptions {
   codexPath?: string;
@@ -49,6 +49,7 @@ function configArgs({ mcpServers, tools }: RunOptions): string[] {
     for (const [name, { url, headers }] of Object.entries(mcpServers)) {
       const prefix = `mcp_servers.${name}`;
       args.push("-c", `${prefix}.url=${JSON.stringify(url)}`);
+      args.push("-c", `${prefix}.tool_timeout_sec=${MCP_TOOL_TIMEOUT_SECONDS}`);
       // Non-interactive exec rejects calls that would require a prompt.
       args.push("-c", `${prefix}.default_tools_approval_mode="approve"`);
       if (headers) {

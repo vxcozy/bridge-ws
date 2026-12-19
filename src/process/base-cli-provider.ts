@@ -20,27 +20,30 @@ export interface Runner {
 export type RunnerFactory = (log: Logger) => Runner;
 
 const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+export const MCP_TOOL_TIMEOUT_SECONDS = 86_400; // Room owners may need time to approve a call.
 
 /**
  * Abstract base for CLI-based providers (Claude, Codex).
  * Handles the shared mechanics: timeout, stderr capture, kill, dispose,
- * handlersDone guard, and exit/error events.
+ * and exit/error events.
  *
  * Subclasses implement:
  *   - spawnProcess(): spawn the child process and write to stdin
  *   - parseStreamLine(): parse a single line of CLI output
  */
 export abstract class BaseCliProvider implements Runner {
-  protected process: ChildProcess | null = null;
-  private timeout: NodeJS.Timeout | null = null;
+  private active: { proc: ChildProcess; finish: () => boolean } | null = null;
   private disposed = false;
-  protected killed = false;
   protected readonly log: Logger;
   protected readonly timeoutMs: number;
 
   constructor(log: Logger, timeoutMs?: number) {
     this.log = log;
     this.timeoutMs = timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  }
+
+  protected get process(): ChildProcess | null {
+    return this.active?.proc ?? null;
   }
 
   get isRunning(): boolean {
@@ -56,39 +59,42 @@ export abstract class BaseCliProvider implements Runner {
     this.kill();
 
     const { requestId } = options;
-    this.killed = false;
 
     // Subclass spawns the process and writes to stdin
     const proc = this.spawnProcess(options, handlers);
     if (!proc) return; // subclass already called handlers.onError
-    this.process = proc;
 
-    // Guard against double handler invocation (error + exit can both fire)
-    let handlersDone = false;
-    const finish = (cb: () => void) => {
-      if (handlersDone) return;
-      handlersDone = true;
-      this.clearTimeout();
-      cb();
+    // A cancelled child can emit both error and exit after the next prompt starts.
+    let timeout: NodeJS.Timeout | undefined;
+    const finish = () => {
+      if (this.process !== proc) return false;
+      this.active = null;
+      clearTimeout(timeout);
+      this.onProcessExit(options);
+      return true;
     };
+    this.active = { proc, finish };
 
-    this.timeout = setTimeout(() => {
-      this.log.warn({ requestId }, "Process timed out");
-      this.kill();
-      finish(() => handlers.onError("Process timed out", requestId));
-    }, this.timeoutMs);
+    if (this.timeoutMs > 0) {
+      timeout = setTimeout(() => {
+        if (this.process !== proc) return;
+        this.log.warn({ requestId }, "Process timed out");
+        this.kill();
+        handlers.onError("Process timed out. Increase --timeout or set it to 0 and retry.", requestId);
+      }, this.timeoutMs);
+    }
 
     // Parse stdout line by line
-    if (this.process.stdout) {
-      const rl = createInterface({ input: this.process.stdout });
+    if (proc.stdout) {
+      const rl = createInterface({ input: proc.stdout });
       rl.on("line", (line) => {
-        this.parseStreamLine(line, handlers, requestId);
+        if (this.process === proc) this.parseStreamLine(line, handlers, requestId);
       });
     }
 
     // Capture stderr
-    if (this.process.stderr) {
-      const stderrRl = createInterface({ input: this.process.stderr });
+    if (proc.stderr) {
+      const stderrRl = createInterface({ input: proc.stderr });
       stderrRl.on("line", (line) => {
         // CLI diagnostics can echo configuration arguments, including MCP credentials.
         if (options.mcpServers === undefined && line.trim()) {
@@ -97,60 +103,44 @@ export abstract class BaseCliProvider implements Runner {
       });
     }
 
-    this.process.on("exit", (exitCode, signal) => {
-      this.process = null;
-      this.onProcessExit(options);
-
-      if (this.killed) {
-        this.log.debug({ requestId }, "Process was killed");
-        return;
-      }
+    proc.on("exit", (exitCode, signal) => {
+      if (!finish()) return;
 
       if (exitCode === 0) {
         this.log.info({ requestId }, "Process completed successfully");
-        finish(() => handlers.onComplete(requestId));
+        handlers.onComplete(requestId);
       } else {
         const reason = exitCode !== null
           ? `CLI exited with code ${exitCode}`
           : `CLI killed by signal ${signal ?? "unknown"}`;
         this.log.warn({ requestId, exitCode, signal }, reason);
-        finish(() => handlers.onError(reason, requestId));
+        handlers.onError(reason, requestId);
       }
     });
 
-    this.process.on("error", (err) => {
-      this.process = null;
-      this.onProcessExit(options);
+    proc.on("error", (err) => {
+      if (!finish()) return;
       // Spawn errors can include the entire argument vector in spawnargs.
       this.log.error({ requestId, message: err.message }, "Process error");
-      finish(() => handlers.onError(err.message, requestId));
+      handlers.onError(err.message, requestId);
     });
   }
 
   kill(): void {
-    this.clearTimeout();
-    if (this.process) {
-      this.log.debug({ pid: this.process.pid }, "Killing process");
-      this.killed = true;
-      try {
-        this.process.kill();
-      } catch {
-        // Process may already be dead
-      }
-      this.process = null;
+    if (!this.active) return;
+    const { proc, finish } = this.active;
+    finish();
+    this.log.debug({ pid: proc.pid }, "Killing process");
+    try {
+      proc.kill();
+    } catch {
+      // Process may already be dead
     }
   }
 
   dispose(): void {
     this.disposed = true;
     this.kill();
-  }
-
-  private clearTimeout(): void {
-    if (this.timeout) {
-      clearTimeout(this.timeout);
-      this.timeout = null;
-    }
   }
 
   /**
@@ -165,7 +155,7 @@ export abstract class BaseCliProvider implements Runner {
   protected abstract parseStreamLine(line: string, handlers: RunHandlers, requestId: string): void;
 
   /**
-   * Called on process exit/error. Subclasses can override to do cleanup
+   * Called once on exit, error or cancellation. Subclasses can override to do cleanup
    * (e.g. Codex runner deletes temp image files).
    */
   protected onProcessExit(_options: RunOptions): void {
