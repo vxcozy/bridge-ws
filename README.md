@@ -24,7 +24,7 @@ bridge-ws
 
 ```
 ╔═══════════════════════════════════════╗
-║          bridge-ws v2.0.2            ║
+║          bridge-ws v2.1.0            ║
 ║     CLI AI Agent Bridge              ║
 ╚═══════════════════════════════════════╝
 
@@ -84,11 +84,11 @@ ws.on("message", (data) => {
 | `-c, --claude-path <path>` | `claude` | Path to Claude CLI |
 | `--codex-path <path>` | `codex` | Path to Codex CLI |
 | `--ollama-url <url>` | `http://localhost:11434` | Ollama base URL |
-| `-t, --timeout <seconds>` | `300` | Per-request CLI timeout |
+| `-t, --timeout <seconds>` | `300` | Per-request timeout in seconds. Use `--timeout 0` to disable it while waiting for approval. |
 | `--log-level <level>` | `info` | `debug`, `info`, `warn`, `error` |
 | `--origins <origins>` | _(any)_ | Comma-separated allowed origins |
 | `--max-turns <n>` | _(unlimited)_ | Max Claude agentic turns |
-| `--tools <tools>` | _(all)_ | Comma-separated Claude tools to enable |
+| `--tools <tools>` | _(all)_ | Comma-separated allowlist of Claude built-ins. Requests can only narrow it. |
 
 **Environment variables:**
 
@@ -112,7 +112,7 @@ ws.on("message", (data) => {
 
 ```jsonc
 // On connect
-{ "type": "connected", "version": "2.0", "agent": "bridge-ws" }
+{ "type": "connected", "version": "2.1", "agent": "bridge-ws" }
 
 // Response fragments
 { "type": "chunk", "content": "...", "requestId": "req-1" }

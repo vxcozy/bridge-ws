@@ -16,7 +16,7 @@ program
   .option("-c, --claude-path <path>", "Path to Claude CLI", "claude")
   .option("--codex-path <path>", "Path to Codex CLI", "codex")
   .option("--ollama-url <url>", "Ollama base URL", "http://localhost:11434")
-  .option("-t, --timeout <seconds>", "Process timeout in seconds", "300")
+  .option("-t, --timeout <seconds>", "Process timeout in seconds (0 disables it)", "300")
   .option("--log-level <level>", "Log level (debug, info, warn, error)", "info")
   .option("--origins <origins>", "Comma-separated allowed origins")
   .option("--max-turns <n>", "Max agentic turns for Claude (default: unlimited)")
@@ -65,9 +65,9 @@ program
       process.exit(1);
     }
 
-    const timeoutSeconds = parseInt(opts.timeout, 10);
-    if (isNaN(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 3600) {
-      console.error(`Invalid timeout: ${opts.timeout} (must be 1–3600 seconds)`);
+    const timeoutSeconds = Number(opts.timeout);
+    if (!/^\d+$/.test(opts.timeout) || timeoutSeconds > 3600) {
+      console.error(`Invalid --timeout: ${opts.timeout}. Use 1–3600 whole seconds or 0 to disable the timeout.`);
       process.exit(1);
     }
 

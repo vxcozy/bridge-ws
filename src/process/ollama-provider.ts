@@ -47,11 +47,14 @@ export class OllamaProvider implements Runner {
     this.abortController = new AbortController();
     const { signal } = this.abortController;
 
-    const timeoutHandle = setTimeout(() => {
-      this.log.warn({ requestId }, "Ollama request timed out");
-      this.kill();
-      handlers.onError("Request timed out", requestId);
-    }, this.timeoutMs);
+    let timeoutHandle: NodeJS.Timeout | undefined;
+    if (this.timeoutMs > 0) {
+      timeoutHandle = setTimeout(() => {
+        this.log.warn({ requestId }, "Ollama request timed out");
+        this.kill();
+        handlers.onError("Request timed out", requestId);
+      }, this.timeoutMs);
+    }
 
     const body: Record<string, unknown> = {
       model: resolvedModel,

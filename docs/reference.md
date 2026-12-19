@@ -21,11 +21,11 @@ bridge-ws [options]
 | `-c, --claude-path <path>` | `claude` | Path to the Claude CLI binary |
 | `--codex-path <path>` | `codex` | Path to the Codex CLI binary |
 | `--ollama-url <url>` | `http://localhost:11434` | Base URL of the Ollama HTTP API |
-| `-t, --timeout <seconds>` | `300` | Per-request CLI process timeout (1–3600) |
+| `-t, --timeout <seconds>` | `300` | Limit each request to 1–3600 whole seconds. Use `--timeout 0` to disable the bridge timeout. You can still cancel a request. |
 | `--log-level <level>` | `info` | Log verbosity: `debug`, `info`, `warn`, `error`, `silent` |
 | `--origins <origins>` | _(any)_ | Comma-separated allowlist of permitted origins |
 | `--max-turns <n>` | _(unlimited)_ | Max agentic turns per Claude request |
-| `--tools <tools>` | _(all tools)_ | Comma-separated list of Claude tools to enable |
+| `--tools <tools>` | _(all tools)_ | Comma-separated allowlist of Claude built-ins. Requests can only narrow it. |
 | `--version` | — | Print version and exit |
 | `--help` | — | Print help and exit |
 
@@ -63,6 +63,14 @@ Send a prompt to the AI agent.
   "requestId": "unique-id-for-this-request",
   "provider": "claude",
   "projectId": "my-project",
+  "tools": [],
+  "mcpServers": {
+    "room": {
+      "type": "http",
+      "url": "https://host.example/mcp",
+      "headers": { "Authorization": "Bearer <short-lived-room-token>" }
+    }
+  },
   "model": "claude-opus-4-6",
   "systemPrompt": "You are a helpful assistant.",
   "thinkingTokens": 1024,
@@ -82,7 +90,35 @@ Send a prompt to the AI agent.
 | `model` | string | no | Model identifier passed to the CLI. Behaviour depends on the provider. |
 | `systemPrompt` | string | no | System prompt override. Maximum 64 KB. |
 | `thinkingTokens` | integer | no | Extended thinking token budget (Claude only, non-negative). |
+| `mcpServers` | object | no | Up to 8 named HTTP MCP servers for this turn. Maximum 16,384 bytes of compact UTF-8 JSON for the entire map. |
+| `tools` | string[] | no | Built-in tool selection for this turn. Use one name per element, e.g. `["Read", "Grep"]`. See provider limits below. |
 | `images` | array | no | Up to 4 images. Each: `{ "media_type": string, "data": string }`. Supported types: `image/png`, `image/jpeg`, `image/gif`, `image/webp`. Max 10 MB per image. |
+
+##### Request tools
+
+Each `mcpServers` key must match `[A-Za-z0-9_-]{1,64}`. Each value requires `type: "http"` and an absolute `http://` or `https://` string in `url`. Optional `headers` maps HTTP header names to printable ASCII strings (space through `~`). Header names must be ASCII HTTP tokens. The bridge rejects unknown fields in each server entry and ignores extra fields on prompts, images and cancellations. Built-in names must match `[A-Za-z0-9_][A-Za-z0-9_-]*`.
+
+The bridge rejects `$` in server URLs and header values to prevent the CLI from expanding environment variables.
+
+Send both fields again on each turn that needs them, including continuations. The bridge authorizes tools on the supplied servers to run without an interactive prompt. Only accept trusted clients and endpoints.
+
+Each supplied MCP tool call can wait up to 24 hours for approval and execution, even if the server sends no progress updates. In `--print` mode, the bridge sets both `MCP_TOOL_TIMEOUT` and `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` to `86400000` milliseconds when `mcpServers` is present.
+
+The bridge's 300-second default still limits the whole turn. Start the bridge with `--timeout 0` for longer waits.
+
+For Claude, the bridge uses only names present in both the operator's `--tools` allowlist and the request's `tools` list. If only one list is supplied, the bridge uses it unchanged. If neither is supplied, the CLI uses its defaults.
+
+| Provider | `mcpServers` | `tools` |
+|----------|--------------|---------|
+| Claude | `--mcp-config '{"mcpServers":{…}}' --strict-mcp-config` selects only the supplied servers. `{}` selects none. `--allowedTools` grants `mcp__<name>__*` for each supplied server. | `[]` or an empty intersection passes `--tools "" --strict-mcp-config`, disabling built-ins and the guest's own MCP servers. |
+| Codex | Each server uses `-c mcp_servers.<name>.url=…`, optional `http_headers` (a TOML inline table including any Authorization header) and `default_tools_approval_mode="approve"`. The bridge starts with `-c mcp_servers={}`. | `[]` requests the restrictions below. Named lists return an error. |
+| Ollama | Unsupported. Omit this field. | Unsupported. Omit this field. |
+
+**Codex limits.** With either field, `exec` and `exec resume` use `--ignore-user-config --strict-config`. The CLI still handles its own login. With `tools: []`, the bridge disables shell execution, image viewing, web search, apps, plugins and goals. It skips project instructions, selects a minimal read-only filesystem profile without workspace grants and sets `approval_policy="never"` to prevent escalation.
+
+Codex 0.178.0 still offers `apply_patch` (the read-only profile refuses writes), MCP resource tools, `request_user_input_async`, agent tools and `sleep`. **It cannot guarantee zero built-ins or zero local file access.** Use external isolation if guest files must be inaccessible.
+
+Both CLIs receive MCP headers in process arguments. Other processes with permission to inspect arguments may see them. Use scoped, short-lived credentials. See [the request example](howto.md#use-http-mcp-tools-for-one-request).
 
 #### `cancel`
 
@@ -111,7 +147,7 @@ Sent immediately after a successful connection.
 ```json
 {
   "type": "connected",
-  "version": "2.0",
+  "version": "2.1",
   "agent": "bridge-ws"
 }
 ```
@@ -119,7 +155,7 @@ Sent immediately after a successful connection.
 | Field | Type | Description |
 |-------|------|-------------|
 | `type` | `"connected"` | Message type |
-| `version` | string | Protocol version |
+| `version` | string | Protocol version. Version `2.1` adds per-request `tools` and `mcpServers`. |
 | `agent` | string | Server agent name |
 
 #### `chunk`
@@ -259,12 +295,12 @@ import { AgentWebSocketServer } from "bridge-ws";
 | `claudePath` | string | `"claude"` | Path to the Claude CLI binary. |
 | `codexPath` | string | `"codex"` | Path to the Codex CLI binary. |
 | `ollamaUrl` | string | `"http://localhost:11434"` | Base URL of the Ollama HTTP API. |
-| `timeoutMs` | number | `300000` | Per-request process timeout in milliseconds. |
+| `timeoutMs` | number | `300000` | Per-request timeout in milliseconds. Set to `0` to disable it. |
 | `allowedOrigins` | string[] | _(any)_ | Origin allowlist. |
 | `maxPayload` | number | `52428800` | Maximum incoming WebSocket message size in bytes (50 MB). |
 | `apiKey` | string | _(none)_ | Required Bearer token for connecting clients. |
 | `maxTurns` | number | _(unlimited)_ | Max Claude agentic turns per request. |
-| `tools` | string | _(all)_ | Comma-separated Claude tools to enable. |
+| `tools` | string | _(all)_ | Comma-separated allowlist of Claude built-ins. Requests can only narrow it. |
 | `agentName` | string | `"bridge-ws"` | Value sent in the `connected` message `agent` field. |
 | `sessionDir` | string | _(cwd)_ | Base directory for per-project sessions. |
 | `claudeRunnerFactory` | function | _(default)_ | Override Claude runner creation. Signature: `(logger: Logger) => Runner`. |

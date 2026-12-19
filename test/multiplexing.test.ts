@@ -88,6 +88,22 @@ describe("multiplexing", () => {
     await stopServer(server);
   });
 
+  it.each(["claude", "codex"])("forwards tool settings for one %s prompt only", async (provider) => {
+    const ws = await connect(PORT);
+    const prompt = { type: "prompt", prompt: "hi", provider };
+    const mcpServers = { room: { type: "http", url: "https://example.test/mcp", headers: { X: "example" } } };
+    sendMsg(ws, { ...prompt, requestId: "first", tools: [], mcpServers });
+    await vi.waitFor(() => expect(runner.lastOptions).toMatchObject({ requestId: "first", tools: [], mcpServers }));
+    runner.lastHandlers!.onComplete("first");
+    await waitForMessage(ws);
+
+    sendMsg(ws, { ...prompt, requestId: "second" });
+    await vi.waitFor(() => expect(runner.lastOptions?.requestId).toBe("second"));
+    expect(runner.lastOptions?.mcpServers).toBeUndefined();
+    expect(runner.lastOptions?.tools).toBeUndefined();
+    ws.close();
+  });
+
   it("accepts two concurrent requests with different requestIds", async () => {
     const ws = await connect(PORT);
 
@@ -115,13 +131,13 @@ describe("multiplexing", () => {
     ws.close();
   });
 
-  it("cancel targets the specific requestId and kills runner", async () => {
+  it.each([{}, { tools: [] }])("cancel targets the requestId and kills the runner with extra fields %j", async (extra) => {
     const ws = await connect(PORT);
 
     sendMsg(ws, { type: "prompt", prompt: "hello", requestId: "req-cancel" });
     await new Promise((r) => setTimeout(r, 20));
 
-    sendMsg(ws, { type: "cancel", requestId: "req-cancel" });
+    sendMsg(ws, { type: "cancel", requestId: "req-cancel", ...extra });
     const msg = await waitForMessage(ws);
 
     expect(msg).toMatchObject({ type: "error", message: "Request cancelled", requestId: "req-cancel" });
