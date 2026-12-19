@@ -224,16 +224,22 @@ describe("prompt tool configuration", () => {
     expect(parse({ tools })).toMatchObject({ ok: false, error: expect.stringContaining("tools") });
   });
 
-  it("rejects unknown fields without echoing values", () => {
-    for (const fields of [
-      { tool: "private-value" },
-      { mcpServers: { room: { ...server, command: "private-value" } } },
-      { type: "cancel", tools: [] },
-      { images: [{ media_type: "image/png", data: "x", extra: "private-value" }] },
-    ]) {
-      const result = parse(fields);
-      expect(result).toMatchObject({ ok: false, error: expect.stringContaining("Unknown") });
-      expect(JSON.stringify(result)).not.toContain("private-value");
-    }
+  it("an extra top-level field is ignored", () => {
+    const result = parse({ tool: "extra" });
+    expect(result).toMatchObject({ ok: true, message: { prompt: "hi", requestId: "r1" } });
+    expect(result).not.toHaveProperty("message.tool");
+  });
+
+  it("ignores extra image fields", () => {
+    const image = { media_type: "image/png", data: "eA==" };
+    const result = parse({ images: [{ ...image, extra: true }] });
+    expect(result).toMatchObject({ ok: true, message: { images: [image] } });
+    expect(result).not.toHaveProperty("message.images.0.extra");
+  });
+
+  it("rejects unknown server fields without echoing values", () => {
+    const result = parse({ mcpServers: { room: { ...server, command: "private-value" } } });
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("Unknown mcpServers.room field") });
+    expect(JSON.stringify(result)).not.toContain("private-value");
   });
 });

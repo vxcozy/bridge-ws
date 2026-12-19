@@ -41,18 +41,28 @@ describe("streaming print arguments", () => {
     expect(run(runner, { mcpServers: {} })).toEqual([
       ...base, "--mcp-config", '{"mcpServers":{}}', "--strict-mcp-config", "-",
     ]);
-    expect(run(runner, { tools: [] })).toEqual([...base, "--tools", "", "-"]);
+    expect(run(runner, { tools: [] })).toEqual([...base, "--tools", "", "--strict-mcp-config", "-"]);
   });
 
-  it("overrides server tools for one request, including on continuation", () => {
-    const runner = new ClaudeProvider({ logger, tools: "Bash", maxTurns: 3 });
+  it("uses the requested names unchanged without an operator allowlist", () => {
+    const runner = new ClaudeProvider({ logger });
+    expect(run(runner, { tools: ["Read", "Write"] })).toEqual([...base, "--tools", "Read,Write", "-"]);
+  });
+
+  it.each(["", "Bash"])("keeps built-ins disabled when no requested name matches %j", (tools) => {
+    const runner = new ClaudeProvider({ logger, tools });
+    expect(run(runner, { tools: ["Read"] })).toEqual([...base, "--tools", "", "--strict-mcp-config", "-"]);
+  });
+
+  it("narrows the operator allowlist for one request, including on continuation", () => {
+    const runner = new ClaudeProvider({ logger, tools: "Bash, Read", maxTurns: 3 });
     const args = [...base, "--max-turns", "3", "--tools"];
-    expect(run(runner, { tools: ["Read", "Write"] })).toEqual([...args, "Read,Write", "-"]);
+    expect(run(runner, { tools: ["Read", "Write"] })).toEqual([...args, "Read", "-"]);
     expect(run(runner, { tools: [], mcpServers, projectId: "room" })).toEqual([
       ...args, "", "--allowedTools", "mcp__room_1-a__*,mcp__local__*",
       "--mcp-config", JSON.stringify({ mcpServers }), "--strict-mcp-config", "--continue", "-",
     ]);
-    expect(run(runner)).toEqual([...args, "Bash", "-"]);
+    expect(run(runner)).toEqual([...args, "Bash, Read", "-"]);
   });
 });
 

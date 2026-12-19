@@ -33,6 +33,14 @@ export class ClaudeProvider extends BaseCliProvider {
     this.tools = options.tools;
   }
 
+  private resolveTools(requested: string[] | undefined): string | undefined {
+    if (requested === undefined) return this.tools;
+    if (this.tools === undefined) return requested.join(",");
+
+    const allowed = new Set(this.tools.split(",").map(name => name.trim()));
+    return requested.filter(name => allowed.has(name)).join(",");
+  }
+
   protected spawnProcess(options: RunOptions, handlers: RunHandlers): ChildProcess | null {
     const { prompt, model, systemPrompt, projectId, requestId, thinkingTokens, images } = options;
     const hasImages = images && images.length > 0;
@@ -46,7 +54,7 @@ export class ClaudeProvider extends BaseCliProvider {
     if (this.maxTurns !== undefined) {
       args.push("--max-turns", String(this.maxTurns));
     }
-    const tools = options.tools?.join(",") ?? this.tools;
+    const tools = this.resolveTools(options.tools);
     if (tools !== undefined) {
       args.push("--tools", tools);
     }
@@ -54,7 +62,10 @@ export class ClaudeProvider extends BaseCliProvider {
       // Print mode cannot prompt for permission. Scope approval to these servers.
       const servers = Object.keys(options.mcpServers);
       if (servers.length) args.push("--allowedTools", servers.map(name => `mcp__${name}__*`).join(","));
-      args.push("--mcp-config", JSON.stringify({ mcpServers: options.mcpServers }), "--strict-mcp-config");
+      args.push("--mcp-config", JSON.stringify({ mcpServers: options.mcpServers }));
+    }
+    if (options.mcpServers !== undefined || (options.tools !== undefined && tools === "")) {
+      args.push("--strict-mcp-config");
     }
     if (hasImages) {
       args.push("--input-format", "stream-json");

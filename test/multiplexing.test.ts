@@ -131,13 +131,13 @@ describe("multiplexing", () => {
     ws.close();
   });
 
-  it("cancel targets the specific requestId and kills runner", async () => {
+  it.each([{}, { tools: [] }])("cancel targets the requestId and kills the runner with extra fields %j", async (extra) => {
     const ws = await connect(PORT);
 
     sendMsg(ws, { type: "prompt", prompt: "hello", requestId: "req-cancel" });
     await new Promise((r) => setTimeout(r, 20));
 
-    sendMsg(ws, { type: "cancel", requestId: "req-cancel" });
+    sendMsg(ws, { type: "cancel", requestId: "req-cancel", ...extra });
     const msg = await waitForMessage(ws);
 
     expect(msg).toMatchObject({ type: "error", message: "Request cancelled", requestId: "req-cancel" });

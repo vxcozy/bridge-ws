@@ -80,11 +80,11 @@ describe("E2E with mock Claude CLI", () => {
 
     const messages = await msgPromise;
 
-    const connected = messages[0] as { type: string };
+    const connected = messages[0];
     const chunk = messages[1] as { type: string; content: string; requestId: string };
     const complete = messages[2] as { type: string; requestId: string };
 
-    expect(connected.type).toBe("connected");
+    expect(connected).toMatchObject({ type: "connected", version: "2.1" });
     expect(chunk.type).toBe("chunk");
     expect(chunk.content).toContain("echo: hello world");
     expect(chunk.requestId).toBe("e2e-1");

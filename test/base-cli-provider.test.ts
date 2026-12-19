@@ -15,6 +15,14 @@ function makeMockProcess(): ChildProcess {
   return proc;
 }
 
+async function emitStderrLine(proc: ChildProcess, line: string) {
+  const stderr = proc.stderr!;
+  const drained = once(stderr, "end");
+  stderr.push(line + "\n");
+  stderr.push(null);
+  await drained;
+}
+
 // Concrete subclass for testing
 class TestProvider extends BaseCliProvider {
   spawnCalled = false;
@@ -68,6 +76,19 @@ describe("BaseCliProvider", () => {
     expect(onComplete).not.toHaveBeenCalled();
   });
 
+  it("logs stderr lines when no MCP servers are supplied", async () => {
+    const warn = vi.spyOn(log, "warn");
+    try {
+      provider.run({ prompt: "hi", requestId: "r1" }, handlers);
+      const proc = provider.getProcess()!;
+      await emitStderrLine(proc, "diagnostic line");
+      proc.emit("exit", 0, null);
+      expect(warn).toHaveBeenCalledWith({ requestId: "r1", stderr: "diagnostic line" }, "stderr");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("keeps MCP headers out of stderr logs and spawn error metadata", async () => {
     const warn = vi.spyOn(log, "warn");
     const error = vi.spyOn(log, "error");
@@ -77,10 +98,7 @@ describe("BaseCliProvider", () => {
       };
       provider.run({ prompt: "hi", requestId: "r1", mcpServers }, handlers);
       const proc = provider.getProcess()!;
-      const drained = once(proc.stderr!, "end");
-      proc.stderr!.push(JSON.stringify(mcpServers) + "\n");
-      proc.stderr!.push(null);
-      await drained;
+      await emitStderrLine(proc, JSON.stringify(mcpServers));
       proc.emit("error", Object.assign(new Error("spawn ENOENT"), { spawnargs: [JSON.stringify(mcpServers)] }));
       expect(onError).toHaveBeenCalledWith("spawn ENOENT", "r1");
       expect(error).toHaveBeenCalled();
@@ -113,10 +131,10 @@ describe("BaseCliProvider", () => {
     expect(onComplete).not.toHaveBeenCalled();
   });
 
-  it("explains what to check when the CLI exits with MCP configuration", () => {
+  it("reports only the exit code when MCP is configured", () => {
     provider.run({ prompt: "hi", requestId: "r1", mcpServers: {} }, handlers);
     provider.getProcess()!.emit("exit", 2, null);
-    expect(onError).toHaveBeenCalledWith(expect.stringMatching(/code 2.*Check CLI support.*MCP/), "r1");
+    expect(onError).toHaveBeenCalledWith("CLI exited with code 2", "r1");
   });
 
   it("does not double-fire handlers (error + exit both fire)", () => {

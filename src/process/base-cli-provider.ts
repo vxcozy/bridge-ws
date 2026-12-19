@@ -114,9 +114,7 @@ export abstract class BaseCliProvider implements Runner {
           ? `CLI exited with code ${exitCode}`
           : `CLI killed by signal ${signal ?? "unknown"}`;
         this.log.warn({ requestId, exitCode, signal }, reason);
-        const message = options.mcpServers === undefined ? reason
-          : `${reason}. Check CLI support for the MCP options and verify the server URL and headers.`;
-        finish(() => handlers.onError(message, requestId));
+        finish(() => handlers.onError(reason, requestId));
       }
     });
 

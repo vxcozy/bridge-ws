@@ -18,10 +18,6 @@ const MAX_MCP_BYTES = 16 * 1024;
 const MAX_MCP_SERVERS = 8;
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 const PRINTABLE_ASCII = /^[\x20-\x7e]*$/;
-const PROMPT_FIELDS = [
-  "type", "prompt", "requestId", "provider", "model", "systemPrompt",
-  "projectId", "thinkingTokens", "images", "mcpServers", "tools",
-] satisfies (keyof PromptMessage)[];
 
 // --- Client → Agent messages ---
 
@@ -99,11 +95,6 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function unknownField(obj: Record<string, unknown>, allowed: string[], scope: string): string | undefined {
-  const key = Object.keys(obj).find(key => !allowed.includes(key));
-  if (key !== undefined) return `Unknown ${scope} field. Remove ${JSON.stringify(key.slice(0, 64))}.`;
-}
-
 function isHttpUrl(value: unknown): boolean {
   // URL.canParse alone accepts shorthand like "http:host" and strips newlines.
   return typeof value === "string" && /^https?:\/\/[^/?#]/i.test(value) &&
@@ -128,8 +119,9 @@ function validateMcpServers(servers: unknown): string | undefined {
     }
     const path = `mcpServers.${name}`;
     if (!isObject(server)) return `Provide ${path} as an object with type and url.`;
-    const extra = unknownField(server, ["type", "url", "headers"], path);
-    if (extra) return extra;
+    // Server entries are forwarded intact to --mcp-config.
+    const extra = Object.keys(server).find(key => !["type", "url", "headers"].includes(key));
+    if (extra !== undefined) return `Unknown ${path} field. Remove ${JSON.stringify(extra.slice(0, 64))}.`;
     if (server.type !== "http") return `Set ${path}.type to "http".`;
     if (!isHttpUrl(server.url)) {
       return `Set ${path}.url to an absolute http:// or https:// URL.`;
@@ -170,9 +162,6 @@ export function parseClientMessage(raw: string): ParseResult {
 
   switch (type) {
     case "prompt": {
-      const extra = unknownField(obj, PROMPT_FIELDS, "prompt");
-      if (extra) return { ok: false, error: extra };
-
       const prompt = obj["prompt"];
       if (typeof prompt !== "string" || prompt.length === 0) {
         return { ok: false, error: "Missing or empty 'prompt' field" };
@@ -234,8 +223,6 @@ export function parseClientMessage(raw: string): ParseResult {
             return { ok: false, error: "Each image must be an object with media_type and data" };
           }
           const imgObj = img as Record<string, unknown>;
-          const extra = unknownField(imgObj, ["media_type", "data"], "image");
-          if (extra) return { ok: false, error: extra };
           if (typeof imgObj["media_type"] !== "string" || typeof imgObj["data"] !== "string") {
             return { ok: false, error: "Each image must have string media_type and data fields" };
           }
@@ -268,8 +255,6 @@ export function parseClientMessage(raw: string): ParseResult {
     }
 
     case "cancel": {
-      const extra = unknownField(obj, ["type", "requestId"], "cancel");
-      if (extra) return { ok: false, error: extra };
       const requestId = obj["requestId"];
       if (typeof requestId !== "string" || requestId.length === 0) {
         return { ok: false, error: "Missing or empty 'requestId' field in cancel message" };

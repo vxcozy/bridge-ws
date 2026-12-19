@@ -88,7 +88,7 @@ ws.on("message", (data) => {
 | `--log-level <level>` | `info` | `debug`, `info`, `warn`, `error` |
 | `--origins <origins>` | _(any)_ | Comma-separated allowed origins |
 | `--max-turns <n>` | _(unlimited)_ | Max Claude agentic turns |
-| `--tools <tools>` | _(all)_ | Comma-separated Claude tools to enable |
+| `--tools <tools>` | _(all)_ | Comma-separated allowlist of Claude built-ins. Requests can only narrow it. |
 
 **Environment variables:**
 
@@ -112,7 +112,7 @@ ws.on("message", (data) => {
 
 ```jsonc
 // On connect
-{ "type": "connected", "version": "2.0", "agent": "bridge-ws" }
+{ "type": "connected", "version": "2.1", "agent": "bridge-ws" }
 
 // Response fragments
 { "type": "chunk", "content": "...", "requestId": "req-1" }

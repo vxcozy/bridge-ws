@@ -54,17 +54,17 @@ This passes `--max-turns 5` to the Claude CLI for every request on this server i
 
 ## Restrict Claude's available tools
 
-To whitelist specific tools (or disable all tools):
+Use `--tools` to limit built-in tools for every request.
 
 ```bash
 # Enable only specific tools
 bridge-ws --tools "Bash,Read,Write"
 
-# Disable built-in tools by default
+# Disable all built-in tools
 bridge-ws --tools ""
 ```
 
-The value is passed directly to `claude --tools`. A prompt can override this default, including by enabling more tools. Only allow trusted clients to connect.
+With `--tools "Bash,Read,Write"`, a prompt requesting `["Read", "Grep"]` gets only `Read`. A prompt that omits `tools` gets the full operator list. Without `--tools`, the bridge uses the requested list as supplied. Only allow trusted clients to connect.
 
 ---
 

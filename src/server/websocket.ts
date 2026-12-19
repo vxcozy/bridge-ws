@@ -164,7 +164,7 @@ export class AgentWebSocketServer {
 
     this.sendMessage(ws, {
       type: "connected",
-      version: "2.0",
+      version: "2.1",
       agent: this.options.agentName ?? "bridge-ws",
     });
 
