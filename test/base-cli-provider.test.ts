@@ -82,7 +82,7 @@ describe("BaseCliProvider", () => {
       provider.run({ prompt: "hi", requestId: "r1" }, handlers);
       const proc = provider.getProcess()!;
       await emitStderrLine(proc, "diagnostic line");
-      proc.emit("exit", 0, null);
+      proc.emit("close", 0, null);
       expect(warn).toHaveBeenCalledWith({ requestId: "r1", stderr: "diagnostic line" }, "stderr");
     } finally {
       warn.mockRestore();
@@ -118,30 +118,47 @@ describe("BaseCliProvider", () => {
   it("calls onComplete on exit code 0", () => {
     provider.run({ prompt: "hi", requestId: "r1" }, handlers);
     const proc = provider.getProcess()!;
-    proc.emit("exit", 0, null);
+    proc.emit("close", 0, null);
     expect(onComplete).toHaveBeenCalledWith("r1");
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("delivers a final unterminated line before completion when stdout drains after exit", async () => {
+    provider.run({ prompt: "hi", requestId: "r1" }, handlers);
+    const proc = provider.getProcess()!;
+    const stdout = proc.stdout!;
+    const drained = once(stdout, "end");
+    stdout.push("CHUNK:hello");
+    proc.emit("exit", 0, null);
+    stdout.push(null);
+    await drained;
+
+    expect(onChunk).toHaveBeenCalledWith("hello", "r1");
+    expect(onComplete).not.toHaveBeenCalled();
+    proc.emit("close", 0, null);
+    expect(onComplete).toHaveBeenCalledExactlyOnceWith("r1");
     expect(onError).not.toHaveBeenCalled();
   });
 
   it("calls onError on non-zero exit code", () => {
     provider.run({ prompt: "hi", requestId: "r1" }, handlers);
     const proc = provider.getProcess()!;
-    proc.emit("exit", 1, null);
+    proc.emit("close", 1, null);
     expect(onError).toHaveBeenCalledWith(expect.stringContaining("code 1"), "r1");
     expect(onComplete).not.toHaveBeenCalled();
   });
 
   it("reports only the exit code when MCP is configured", () => {
     provider.run({ prompt: "hi", requestId: "r1", mcpServers: {} }, handlers);
-    provider.getProcess()!.emit("exit", 2, null);
+    provider.getProcess()!.emit("close", 2, null);
     expect(onError).toHaveBeenCalledWith("CLI exited with code 2", "r1");
   });
 
-  it("does not double-fire handlers (error + exit both fire)", () => {
+  it("does not double-fire handlers (error + close both fire)", () => {
     provider.run({ prompt: "hi", requestId: "r1" }, handlers);
     const proc = provider.getProcess()!;
     proc.emit("error", new Error("boom"));
-    proc.emit("exit", 1, null);
+    proc.emit("close", 1, null);
     expect(onError).toHaveBeenCalledTimes(1);
   });
 
@@ -153,7 +170,7 @@ describe("BaseCliProvider", () => {
       const proc = provider.getProcess()!;
       vi.advanceTimersByTime(86_400_000);
       expect(proc.kill).not.toHaveBeenCalled();
-      proc.emit("exit", 0, null);
+      proc.emit("close", 0, null);
       expect(onComplete).toHaveBeenCalledWith("r1");
       expect(onError).not.toHaveBeenCalled();
     } finally {
@@ -171,11 +188,12 @@ describe("BaseCliProvider", () => {
       provider.run({ prompt: "second", requestId: "r2" }, handlers);
       const second = provider.getProcess()!;
       first.emit("exit", null, "SIGTERM");
+      first.emit("close", null, "SIGTERM");
       vi.advanceTimersByTime(299_999);
       expect(second.kill).not.toHaveBeenCalled();
       vi.advanceTimersByTime(1);
       expect(second.kill).toHaveBeenCalledTimes(1);
-      second.emit("exit", null, "SIGTERM");
+      second.emit("close", null, "SIGTERM");
       expect(onError).toHaveBeenCalledTimes(1);
       expect(onError).toHaveBeenCalledWith(expect.stringContaining("timed out"), "r2");
     } finally {
@@ -191,7 +209,7 @@ describe("BaseCliProvider", () => {
     expect(provider.getProcess()).toBeNull();
   });
 
-  it.each(["exit", "error"])("can cancel the next prompt after a late %s from the first", (event) => {
+  it.each(["exit", "error"])("can cancel the next prompt after a late %s from the first", async (event) => {
     provider.run({ prompt: "first", requestId: "r1" }, handlers);
     const first = provider.getProcess()!;
     provider.kill();
@@ -200,11 +218,17 @@ describe("BaseCliProvider", () => {
 
     if (event === "error") first.emit("error", new Error("late error"));
     first.emit("exit", null, "SIGTERM");
+    const drained = once(first.stdout!, "end");
+    first.stdout!.push("CHUNK:hello\n");
+    first.stdout!.push(null);
+    await drained;
+    first.emit("close", null, "SIGTERM");
     provider.kill();
-    second.emit("exit", null, "SIGTERM");
+    second.emit("close", null, "SIGTERM");
 
     expect(first.kill).toHaveBeenCalledTimes(1);
     expect(second.kill).toHaveBeenCalledTimes(1);
+    expect(onChunk).not.toHaveBeenCalled();
     expect(onError).not.toHaveBeenCalled();
     expect(onComplete).not.toHaveBeenCalled();
   });
@@ -213,7 +237,7 @@ describe("BaseCliProvider", () => {
     provider.run({ prompt: "hi", requestId: "r1" }, handlers);
     const proc = provider.getProcess()!;
     provider.kill();
-    proc.emit("exit", 0, null);
+    proc.emit("close", 0, null);
     expect(onComplete).not.toHaveBeenCalled();
     expect(onError).not.toHaveBeenCalled();
   });

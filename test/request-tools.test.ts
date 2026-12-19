@@ -23,13 +23,18 @@ function spawnRequest(runner: Runner, options: Partial<RunOptions> = {}, threadI
   const onError = vi.fn();
   vi.mocked(spawn).mockReturnValueOnce(child as unknown as ChildProcess);
   runner.run({ requestId: "r1", prompt: "hello", ...options }, { onChunk: vi.fn(), onComplete: vi.fn(), onError });
-  if (threadId) stdout.write(JSON.stringify({ type: "thread.started", thread_id: threadId }) + "\n");
   child.emit("exit", 0, null);
+  if (threadId) stdout.write(JSON.stringify({ type: "thread.started", thread_id: threadId }) + "\n");
+  child.emit("close", 0, null);
   expect(onError).not.toHaveBeenCalled();
   expect(spawn).toHaveBeenCalledTimes(1);
   const [, args, settings] = vi.mocked(spawn).mock.calls[0]!;
   vi.mocked(spawn).mockClear();
-  return { args, toolTimeout: settings.env?.["MCP_TOOL_TIMEOUT"] };
+  return {
+    args,
+    toolTimeout: settings.env?.["MCP_TOOL_TIMEOUT"],
+    idleTimeout: settings.env?.["CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT"],
+  };
 }
 
 function run(...params: Parameters<typeof spawnRequest>) {
@@ -39,11 +44,12 @@ function run(...params: Parameters<typeof spawnRequest>) {
 describe("streaming print arguments", () => {
   const base = ["--print", "--verbose", "--output-format", "stream-json"];
 
-  it("sets the child tool timeout only for requests with an MCP configuration", () => {
+  it("sets both child timeouts only for requests with an MCP configuration", () => {
     const runner = new ClaudeProvider({ logger });
-    expect(spawnRequest(runner, { mcpServers }).toolTimeout).toBe("86400000");
-    expect(spawnRequest(runner, { mcpServers: {} }).toolTimeout).toBe("86400000");
-    expect(spawnRequest(runner, { tools: [] }).toolTimeout).toBeUndefined();
+    const timeouts = { toolTimeout: "86400000", idleTimeout: "86400000" };
+    expect(spawnRequest(runner, { mcpServers })).toMatchObject(timeouts);
+    expect(spawnRequest(runner, { mcpServers: {} })).toMatchObject(timeouts);
+    expect(spawnRequest(runner, { tools: [] })).toMatchObject({ toolTimeout: undefined, idleTimeout: undefined });
   });
 
   it("keeps omitted options distinct from empty selections", () => {

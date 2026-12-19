@@ -123,6 +123,10 @@ function validateMcpServers(servers: unknown): string | undefined {
     const extra = Object.keys(server).find(key => !["type", "url", "headers"].includes(key));
     if (extra !== undefined) return `Unknown ${path} field. Remove ${JSON.stringify(extra.slice(0, 64))}.`;
     if (server.type !== "http") return `Set ${path}.type to "http".`;
+    // The CLI can expand environment variables in URLs and header values.
+    if (typeof server.url === "string" && server.url.includes("$")) {
+      return `Remove $ from ${path}.url to prevent environment variable expansion.`;
+    }
     if (!isHttpUrl(server.url)) {
       return `Set ${path}.url to an absolute http:// or https:// URL.`;
     }
@@ -131,6 +135,9 @@ function validateMcpServers(servers: unknown): string | undefined {
     for (const [key, value] of Object.entries(server.headers)) {
       if (!HEADER_NAME.test(key) || typeof value !== "string" || !PRINTABLE_ASCII.test(value)) {
         return `Use valid HTTP header names and printable ASCII string values in ${path}.headers.`;
+      }
+      if (value.includes("$")) {
+        return `Remove $ from ${path}.headers.${key} to prevent environment variable expansion.`;
       }
     }
   }

@@ -94,7 +94,9 @@ export class ClaudeProvider extends BaseCliProvider {
 
     const env: Record<string, string> = {};
     if (options.mcpServers !== undefined) {
-      env["MCP_TOOL_TIMEOUT"] = String(MCP_TOOL_TIMEOUT_SECONDS * 1000);
+      const timeoutMs = String(MCP_TOOL_TIMEOUT_SECONDS * 1000);
+      env["MCP_TOOL_TIMEOUT"] = timeoutMs;
+      env["CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT"] = timeoutMs;
     }
     if (thinkingTokens !== undefined) {
       env["MAX_THINKING_TOKENS"] = String(thinkingTokens);

@@ -98,9 +98,13 @@ Send a prompt to the AI agent.
 
 Each `mcpServers` key must match `[A-Za-z0-9_-]{1,64}`. Each value requires `type: "http"` and an absolute `http://` or `https://` string in `url`. Optional `headers` maps HTTP header names to printable ASCII strings (space through `~`). Header names must be ASCII HTTP tokens. The bridge rejects unknown fields in each server entry and ignores extra fields on prompts, images and cancellations. Built-in names must match `[A-Za-z0-9_][A-Za-z0-9_-]*`.
 
+The bridge rejects `$` in server URLs and header values to prevent the CLI from expanding environment variables.
+
 Send both fields again on each turn that needs them, including continuations. The bridge authorizes tools on the supplied servers to run without an interactive prompt. Only accept trusted clients and endpoints.
 
-Each supplied MCP tool call can wait up to 24 hours for approval and execution. The bridge's 300-second default still limits the whole turn. Start the bridge with `--timeout 0` for longer waits.
+Each supplied MCP tool call can wait up to 24 hours for approval and execution, even if the server sends no progress updates. In `--print` mode, the bridge sets both `MCP_TOOL_TIMEOUT` and `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` to `86400000` milliseconds when `mcpServers` is present.
+
+The bridge's 300-second default still limits the whole turn. Start the bridge with `--timeout 0` for longer waits.
 
 For Claude, the bridge uses only names present in both the operator's `--tools` allowlist and the request's `tools` list. If only one list is supplied, the bridge uses it unchanged. If neither is supplied, the CLI uses its defaults.
 

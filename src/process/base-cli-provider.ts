@@ -25,7 +25,7 @@ export const MCP_TOOL_TIMEOUT_SECONDS = 86_400; // Room owners may need time to 
 /**
  * Abstract base for CLI-based providers (Claude, Codex).
  * Handles the shared mechanics: timeout, stderr capture, kill, dispose,
- * and exit/error events.
+ * and close/error events.
  *
  * Subclasses implement:
  *   - spawnProcess(): spawn the child process and write to stdin
@@ -64,7 +64,7 @@ export abstract class BaseCliProvider implements Runner {
     const proc = this.spawnProcess(options, handlers);
     if (!proc) return; // subclass already called handlers.onError
 
-    // A cancelled child can emit both error and exit after the next prompt starts.
+    // A cancelled child can emit both error and close after the next prompt starts.
     let timeout: NodeJS.Timeout | undefined;
     const finish = () => {
       if (this.process !== proc) return false;
@@ -103,7 +103,8 @@ export abstract class BaseCliProvider implements Runner {
       });
     }
 
-    proc.on("exit", (exitCode, signal) => {
+    // stdout can still deliver buffered lines after exit. Keep this child active until close.
+    proc.on("close", (exitCode, signal) => {
       if (!finish()) return;
 
       if (exitCode === 0) {
@@ -155,7 +156,7 @@ export abstract class BaseCliProvider implements Runner {
   protected abstract parseStreamLine(line: string, handlers: RunHandlers, requestId: string): void;
 
   /**
-   * Called once on exit, error or cancellation. Subclasses can override to do cleanup
+   * Called once on close, error or cancellation. Subclasses can override to do cleanup
    * (e.g. Codex runner deletes temp image files).
    */
   protected onProcessExit(_options: RunOptions): void {

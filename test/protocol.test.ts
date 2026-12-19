@@ -145,6 +145,21 @@ describe("prompt tool configuration", () => {
     expect(parse({ mcpServers, tools })).toMatchObject({ ok: true, message: { mcpServers, tools } });
   });
 
+  const expansions = ["${HOME}", "${HOME:-fallback}", "$"];
+  it.each(expansions)("rejects %s in MCP URLs", (value) => {
+    const url = server.url + "?room=" + value;
+    expect(parse({ mcpServers: { room: { ...server, url } } })).toMatchObject({
+      ok: false, error: expect.stringContaining("Remove $ from mcpServers.room.url"),
+    });
+  });
+
+  it.each(expansions)("rejects %s in MCP header values", (value) => {
+    const headers = { Accept: "application/json", Authorization: "Bearer " + value };
+    expect(parse({ mcpServers: { room: { ...server, headers } } })).toMatchObject({
+      ok: false, error: expect.stringContaining("Remove $ from mcpServers.room.headers.Authorization"),
+    });
+  });
+
   it("preserves empty selections", () => {
     expect(parse({ mcpServers: {}, tools: [] })).toMatchObject({
       ok: true, message: { mcpServers: {}, tools: [] },
