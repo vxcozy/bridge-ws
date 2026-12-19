@@ -60,11 +60,43 @@ To whitelist specific tools (or disable all tools):
 # Enable only specific tools
 bridge-ws --tools "Bash,Read,Write"
 
-# Disable all tools (single-turn text only)
+# Disable built-in tools by default
 bridge-ws --tools ""
 ```
 
-The value is passed directly to `claude --tools`. If omitted, Claude runs with its default tool set.
+The value is passed directly to `claude --tools`. A prompt can override this default, including by enabling more tools. Only allow trusted clients to connect.
+
+---
+
+## Use HTTP MCP tools for one request
+
+Pass the host's short-lived room token at runtime. Keep the subscription login inside the CLI. Use HTTPS for the MCP server and a secure WebSocket for connections across a network.
+
+```js
+function sendRoomPrompt(ws, roomToken, requestId, prompt) {
+  ws.send(JSON.stringify({
+    type: "prompt",
+    provider: "claude",
+    projectId: "room-42",
+    requestId,
+    prompt,
+    tools: [],
+    mcpServers: {
+      room: {
+        type: "http",
+        url: "https://host.example/mcp",
+        headers: { Authorization: `Bearer ${roomToken}` },
+      },
+    },
+  }));
+}
+```
+
+Claude disables its built-in tools and loads the supplied MCP configuration. To enable selected built-ins, change `tools` to e.g. `["Read", "Grep"]`. To continue, call the function again on the same connection with the same `projectId`, a new `requestId` and the current token. Include the settings every time.
+
+To use Codex, change `provider` to `"codex"` and keep `tools: []`. This restricts local access, but Codex can still expose `apply_patch`. If the guest's files must be inaccessible, run the CLI in an isolated environment. See [provider limits](reference.md#request-tools).
+
+The bridge grants noninteractive approval to the tools on each supplied server. Limit the token to the room and actions the guest may use. MCP headers can be visible in process listings, so never put a subscription credential in the message.
 
 ---
 

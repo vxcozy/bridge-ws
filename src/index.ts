@@ -1,6 +1,7 @@
 export { AgentWS, type AgentWSOptions } from "./agent.js";
 export { AgentWebSocketServer, type AgentWebSocketServerOptions } from "./server/websocket.js";
 export {
+  type HttpMcpServer,
   type PromptImage,
   type PromptMessage,
   type CancelMessage,

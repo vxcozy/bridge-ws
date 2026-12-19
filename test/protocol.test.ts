@@ -127,3 +127,113 @@ describe("parseClientMessage", () => {
     });
   });
 });
+
+describe("prompt tool configuration", () => {
+  const server = { type: "http", url: "https://example.test/mcp" };
+  function parse(fields: object) {
+    return parseClientMessage(JSON.stringify({
+      type: "prompt", prompt: "hi", requestId: "r1", ...fields,
+    }));
+  }
+
+  it("preserves HTTP and HTTPS endpoints, optional headers and tool names", () => {
+    const mcpServers = {
+      "A_1-b": { ...server, headers: { Authorization: "Bearer EXAMPLE", "X.Test": " !~", Empty: "" } },
+      local: { type: "http", url: "http://[::1]:8080/mcp?room=1" },
+    };
+    const tools = ["Read", "WebSearch"];
+    expect(parse({ mcpServers, tools })).toMatchObject({ ok: true, message: { mcpServers, tools } });
+  });
+
+  it("preserves empty selections", () => {
+    expect(parse({ mcpServers: {}, tools: [] })).toMatchObject({
+      ok: true, message: { mcpServers: {}, tools: [] },
+    });
+  });
+
+  it("accepts 8 servers and 64-character names and rejects a ninth server", () => {
+    const servers = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [String(i).repeat(64), server]));
+    expect(parse({ mcpServers: servers }).ok).toBe(true);
+    expect(parse({ mcpServers: { ...servers, ninth: server } })).toMatchObject({
+      ok: false, error: expect.stringContaining("8 servers"),
+    });
+  });
+
+  it("counts the entire compact JSON map in UTF-8 bytes, including headers and escaping", () => {
+    const mcpServers = { room: { ...server, url: server.url + "/é", headers: { X: '"\\' } } };
+    const headers = mcpServers.room.headers;
+    headers.X += "a".repeat(16384 - Buffer.byteLength(JSON.stringify(mcpServers)));
+    expect(parse({ mcpServers }).ok).toBe(true);
+    headers.X += "a";
+    expect(parse({ mcpServers })).toMatchObject({ ok: false, error: expect.stringContaining("16384") });
+  });
+
+  it.each([null, false, "x", 5, []])("rejects non-object maps and entries (%j)", (value) => {
+    expect(parse({ mcpServers: value })).toMatchObject({ ok: false, error: expect.stringContaining("mcpServers") });
+    expect(parse({ mcpServers: { room: value } })).toMatchObject({ ok: false, error: expect.stringContaining("mcpServers.room") });
+    expect(parse({ mcpServers: { room: { ...server, headers: value } } })).toMatchObject({
+      ok: false, error: expect.stringContaining("headers"),
+    });
+  });
+
+  it.each(["", "a".repeat(65), "a.b", "a=b", "a b", "å", "a\n"])("rejects server name %j", (name) => {
+    expect(parse({ mcpServers: { [name]: server } })).toMatchObject({ ok: false, error: expect.stringContaining("name") });
+  });
+
+  it.each([undefined, "https", "stdio", "sse", 1])("rejects transport %j", (type) => {
+    expect(parse({ mcpServers: { room: { ...server, type } } })).toMatchObject({
+      ok: false, error: expect.stringContaining("room.type"),
+    });
+  });
+
+  it.each([
+    undefined, null, 1, "", "/mcp", "ftp://host", "file:///tmp/x", "ws://host", "http://", "http:host",
+    "https:///host", "https://host:99999", "http://a b", "http://host/\n", "https://host/\x7f",
+  ])("rejects URL %j", (url) => {
+    expect(parse({ mcpServers: { room: { ...server, url } } })).toMatchObject({
+      ok: false, error: expect.stringContaining("room.url"),
+    });
+  });
+
+  it.each(["\r", "\n", "\t", "\0", "\x1f", "\x7f", "é"])("rejects %j in header keys and values", (char) => {
+    for (const headers of [{ ["X" + char]: "value" }, { X: "value" + char }]) {
+      expect(parse({ mcpServers: { room: { ...server, headers } } })).toMatchObject({
+        ok: false, error: expect.stringContaining("room.headers"),
+      });
+    }
+  });
+
+  it.each([{ "": "x" }, { "bad key": "x" }, { "X:": "x" }, { X: 1 }, { X: [] }, { X: null }, { X: {} }])(
+    "rejects malformed headers %j", (headers) => {
+      expect(parse({ mcpServers: { room: { ...server, headers } } })).toMatchObject({
+        ok: false, error: expect.stringContaining("room.headers"),
+      });
+    }
+  );
+
+  it.each([{ tools: [] }, { mcpServers: { room: server } }])(
+    "rejects unsupported provider options %j", (fields) => {
+      expect(parse({ provider: "ollama", ...fields })).toMatchObject({
+        ok: false, error: expect.stringContaining("Omit both fields"),
+      });
+    }
+  );
+
+  it.each([null, {}, false, "Read", [null], [42], ["Read", ""], [" "], ["Read,Write"], ["--help"], ["Read\n"]]
+    .map(tools => ({ tools })))("rejects invalid tool selection $tools", ({ tools }) => {
+    expect(parse({ tools })).toMatchObject({ ok: false, error: expect.stringContaining("tools") });
+  });
+
+  it("rejects unknown fields without echoing values", () => {
+    for (const fields of [
+      { tool: "private-value" },
+      { mcpServers: { room: { ...server, command: "private-value" } } },
+      { type: "cancel", tools: [] },
+      { images: [{ media_type: "image/png", data: "x", extra: "private-value" }] },
+    ]) {
+      const result = parse(fields);
+      expect(result).toMatchObject({ ok: false, error: expect.stringContaining("Unknown") });
+      expect(JSON.stringify(result)).not.toContain("private-value");
+    }
+  });
+});

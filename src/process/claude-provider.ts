@@ -46,8 +46,15 @@ export class ClaudeProvider extends BaseCliProvider {
     if (this.maxTurns !== undefined) {
       args.push("--max-turns", String(this.maxTurns));
     }
-    if (this.tools !== undefined) {
-      args.push("--tools", this.tools);
+    const tools = options.tools?.join(",") ?? this.tools;
+    if (tools !== undefined) {
+      args.push("--tools", tools);
+    }
+    if (options.mcpServers !== undefined) {
+      // Print mode cannot prompt for permission. Scope approval to these servers.
+      const servers = Object.keys(options.mcpServers);
+      if (servers.length) args.push("--allowedTools", servers.map(name => `mcp__${name}__*`).join(","));
+      args.push("--mcp-config", JSON.stringify({ mcpServers: options.mcpServers }), "--strict-mcp-config");
     }
     if (hasImages) {
       args.push("--input-format", "stream-json");
@@ -91,7 +98,7 @@ export class ClaudeProvider extends BaseCliProvider {
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to start Claude";
-      this.log.error({ err, requestId }, "Failed to spawn Claude process");
+      this.log.error({ message, requestId }, "Failed to spawn Claude process");
       handlers.onError(message, requestId);
       return null;
     }

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { EventEmitter } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { Readable } from "node:stream";
 import { type ChildProcess } from "node:child_process";
 import { BaseCliProvider, type RunOptions, type RunHandlers } from "../src/process/base-cli-provider.js";
@@ -68,6 +68,29 @@ describe("BaseCliProvider", () => {
     expect(onComplete).not.toHaveBeenCalled();
   });
 
+  it("keeps MCP headers out of stderr logs and spawn error metadata", async () => {
+    const warn = vi.spyOn(log, "warn");
+    const error = vi.spyOn(log, "error");
+    try {
+      const mcpServers = {
+        room: { type: "http" as const, url: "https://example.test/mcp", headers: { X: "private-value" } },
+      };
+      provider.run({ prompt: "hi", requestId: "r1", mcpServers }, handlers);
+      const proc = provider.getProcess()!;
+      const drained = once(proc.stderr!, "end");
+      proc.stderr!.push(JSON.stringify(mcpServers) + "\n");
+      proc.stderr!.push(null);
+      await drained;
+      proc.emit("error", Object.assign(new Error("spawn ENOENT"), { spawnargs: [JSON.stringify(mcpServers)] }));
+      expect(onError).toHaveBeenCalledWith("spawn ENOENT", "r1");
+      expect(error).toHaveBeenCalled();
+      expect(JSON.stringify([warn.mock.calls, error.mock.calls])).not.toContain("private-value");
+    } finally {
+      warn.mockRestore();
+      error.mockRestore();
+    }
+  });
+
   it("calls onError if disposed", () => {
     provider.dispose();
     provider.run({ prompt: "hi", requestId: "r1" }, handlers);
@@ -88,6 +111,12 @@ describe("BaseCliProvider", () => {
     proc.emit("exit", 1, null);
     expect(onError).toHaveBeenCalledWith(expect.stringContaining("code 1"), "r1");
     expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it("explains what to check when the CLI exits with MCP configuration", () => {
+    provider.run({ prompt: "hi", requestId: "r1", mcpServers: {} }, handlers);
+    provider.getProcess()!.emit("exit", 2, null);
+    expect(onError).toHaveBeenCalledWith(expect.stringMatching(/code 2.*Check CLI support.*MCP/), "r1");
   });
 
   it("does not double-fire handlers (error + exit both fire)", () => {

@@ -270,18 +270,8 @@ export class AgentWebSocketServer {
       },
     };
 
-    runner.run(
-      {
-        prompt: message.prompt,
-        model: message.model,
-        systemPrompt: message.systemPrompt,
-        projectId: message.projectId,
-        requestId,
-        thinkingTokens: message.thinkingTokens,
-        images: message.images,
-      },
-      handlers,
-    );
+    const { type, provider, ...options } = message;
+    runner.run(options, handlers);
   }
 
   private handleCancel(ws: WebSocket, state: ConnectionState, message: CancelMessage): void {

@@ -1,17 +1,9 @@
 import { type ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { Logger } from "../utils/logger.js";
-import type { PromptImage } from "../server/protocol.js";
+import type { PromptMessage } from "../server/protocol.js";
 
-export interface RunOptions {
-  prompt: string;
-  model?: string;
-  systemPrompt?: string;
-  projectId?: string;
-  requestId: string;
-  thinkingTokens?: number;
-  images?: PromptImage[];
-}
+export type RunOptions = Omit<PromptMessage, "type" | "provider">;
 
 export interface RunHandlers {
   onChunk: (content: string, requestId: string, thinking?: boolean) => void;
@@ -98,7 +90,8 @@ export abstract class BaseCliProvider implements Runner {
     if (this.process.stderr) {
       const stderrRl = createInterface({ input: this.process.stderr });
       stderrRl.on("line", (line) => {
-        if (line.trim()) {
+        // CLI diagnostics can echo configuration arguments, including MCP credentials.
+        if (options.mcpServers === undefined && line.trim()) {
           this.log.warn({ requestId, stderr: line }, "stderr");
         }
       });
@@ -121,14 +114,17 @@ export abstract class BaseCliProvider implements Runner {
           ? `CLI exited with code ${exitCode}`
           : `CLI killed by signal ${signal ?? "unknown"}`;
         this.log.warn({ requestId, exitCode, signal }, reason);
-        finish(() => handlers.onError(reason, requestId));
+        const message = options.mcpServers === undefined ? reason
+          : `${reason}. Check CLI support for the MCP options and verify the server URL and headers.`;
+        finish(() => handlers.onError(message, requestId));
       }
     });
 
     this.process.on("error", (err) => {
       this.process = null;
       this.onProcessExit(options);
-      this.log.error({ err, requestId }, "Process error");
+      // Spawn errors can include the entire argument vector in spawnargs.
+      this.log.error({ requestId, message: err.message }, "Process error");
       finish(() => handlers.onError(err.message, requestId));
     });
   }

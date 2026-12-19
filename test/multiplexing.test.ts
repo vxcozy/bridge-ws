@@ -88,6 +88,22 @@ describe("multiplexing", () => {
     await stopServer(server);
   });
 
+  it.each(["claude", "codex"])("forwards tool settings for one %s prompt only", async (provider) => {
+    const ws = await connect(PORT);
+    const prompt = { type: "prompt", prompt: "hi", provider };
+    const mcpServers = { room: { type: "http", url: "https://example.test/mcp", headers: { X: "example" } } };
+    sendMsg(ws, { ...prompt, requestId: "first", tools: [], mcpServers });
+    await vi.waitFor(() => expect(runner.lastOptions).toMatchObject({ requestId: "first", tools: [], mcpServers }));
+    runner.lastHandlers!.onComplete("first");
+    await waitForMessage(ws);
+
+    sendMsg(ws, { ...prompt, requestId: "second" });
+    await vi.waitFor(() => expect(runner.lastOptions?.requestId).toBe("second"));
+    expect(runner.lastOptions?.mcpServers).toBeUndefined();
+    expect(runner.lastOptions?.tools).toBeUndefined();
+    ws.close();
+  });
+
   it("accepts two concurrent requests with different requestIds", async () => {
     const ws = await connect(PORT);
 
